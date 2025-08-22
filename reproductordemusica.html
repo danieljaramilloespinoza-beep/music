@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iPod Retro 16‑bit – Reproductor + Juego de Iluminación</title>
+<style>
+  :root{
+    --bg:#000;
+    --device:#070707;
+    --device-2:#0c0c0c;
+    --bezel:#0a0a0a;
+    --glass:rgba(255,255,255,.06);
+    --hud:#dff8ff;
+    --muted:#7b8a95;
+    --neon1:#00ffe1; /* cian */
+    --neon2:#9d4dff; /* violeta */
+    --neon3:#ff3b81; /* magenta */
+    --neon4:#ffdd55; /* ámbar */
+    --beat:0; /* anim por JS 0..1 */
+    --bloom: drop-shadow(0 0 18px rgba(0,255,225,.45)) drop-shadow(0 0 28px rgba(157,77,255,.25));
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:#000; color:var(--hud); font:14px/1.4 ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    overflow:hidden; display:grid; place-items:center;
+  }
+
+  /* Escenario global con "RTX" fake (spotlights volumétricos, halos, bloom) */
+  .stage{
+    position:relative; width:100vw; height:100vh; background:#000; isolation:isolate; overflow:hidden;
+  }
+  /* Luz volumétrica animada */
+  .stage::before,
+  .stage::after{
+    content:""; position:absolute; inset:-10% -20%; pointer-events:none; mix-blend-mode:screen; filter:blur(2.5px) saturate(120%);
+    background:
+      radial-gradient(900px 600px at 10% -10%, rgba(0,255,225,.10), transparent 60%),
+      radial-gradient(900px 600px at 90% -10%, rgba(157,77,255,.10), transparent 60%),
+      radial-gradient(1200px 900px at 50% 110%, rgba(255,59,129,.10), transparent 60%);
+    animation: sweep 18s linear infinite;
+  }
+  .stage::after{ animation-duration: 26s; opacity:.85; filter:blur(3px) saturate(140%); }
+  @keyframes sweep{ to{ transform:rotate(360deg);} }
+
+  /* Grano, línea CRT */
+  .crt::before{ content:""; position:absolute; inset:0; pointer-events:none; opacity:.15;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.08) 0px, rgba(255,255,255,.08) 1px, transparent 2px, transparent 4px);
+    mix-blend-mode:overlay; }
+  .noise::after{ content:""; position:absolute; inset:-50%; opacity:.035; pointer-events:none; background-image:url('data:image/svg+xml;utf8,\
+    <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">\
+    <filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2"/></filter>\
+    <rect width="100%" height="100%" filter="url(%23n)"/></svg>');
+    animation: grain 1s steps(6) infinite; mix-blend-mode:soft-light; }
+  @keyframes grain{ to{ transform:translate(10%, -10%);} }
+
+  /* Dispositivo: iPod negro en el centro */
+  .rig{
+    position:absolute; inset:0; display:grid; place-items:center; z-index:2;
+  }
+  .device{
+    position:relative; width:min(900px, 92vw); max-height:88vh; aspect-ratio: 5/7; background:linear-gradient(180deg, var(--device), var(--device-2));
+    border-radius:36px; padding:22px; box-shadow:
+      inset 0 0 0 2px rgba(255,255,255,.05),
+      inset 0 12px 40px rgba(255,255,255,.03),
+      0 40px 140px rgba(0,0,0,.9),
+      0 0 calc(30px + 60px * var(--beat)) rgba(0,255,225,.28);
+  }
+  .glow-ring{ position:absolute; inset: -2% -3%; border-radius:40px; pointer-events:none; opacity:.85;
+    background: radial-gradient(50% 60% at 50% 0%, rgba(0,255,225,.10), transparent 70%),
+                radial-gradient(40% 50% at 50% 100%, rgba(157,77,255,.08), transparent 70%);
+    filter: blur(14px);
+  }
+  .header{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+  .logo{ letter-spacing:2px; text-transform:uppercase; font-weight:800; color:var(--neon1); text-shadow:0 0 16px rgba(0,255,225,.75); filter:var(--bloom); }
+  .chip{ background:var(--glass); border:1px solid rgba(255,255,255,.08); color:var(--muted); padding:6px 10px; border-radius:10px; }
+
+  /* Pantalla centrada 16-bit */
+  .screen-wrap{ position:relative; border-radius:20px; background:#000; padding:14px; border:1px solid rgba(255,255,255,.08);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.03), 0 0 50px rgba(0,255,225,.10);
+  }
+  .screen{ display:block; width:100%; height:auto; aspect-ratio: 16/10; image-rendering: pixelated; border-radius:12px; background:#000; }
+
+  /* Controles tipo iPod (rueda simplificada) */
+  .wheel{ display:grid; grid-template-columns:1fr 80px 1fr; grid-template-rows:1fr 80px 1fr; gap:10px; margin-top:14px; align-items:center; justify-items:center; }
+  .wheel .btn{ appearance:none; border:none; background:linear-gradient(180deg, #0b0b0b, #060606); color:#e7f9ff; padding:12px 16px; border-radius:14px; cursor:pointer;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 6px 16px rgba(0,0,0,.6), 0 0 26px rgba(0,255,225,.10); transition:.08s transform, .2s filter, .2s box-shadow; }
+  .wheel .btn:hover{ filter:brightness(1.1); }
+  .wheel .btn:active{ transform:translateY(1px) scale(.98); }
+  .dial{ width:160px; height:160px; border-radius:50%; background:radial-gradient(circle at 50% 45%, #0c0c0c, #060606 70%);
+    border:1px solid rgba(255,255,255,.08); box-shadow: inset 0 0 0 2px rgba(255,255,255,.03), 0 0 35px rgba(157,77,255,.18);
+    display:grid; place-items:center; position:relative;
+  }
+  .dial .center{ width:64px; height:64px; border-radius:50%; background:#000; border:1px solid rgba(255,255,255,.1);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.04), 0 0 22px rgba(0,255,225,.28); }
+
+  .file{ position:relative; overflow:hidden; }
+  .file input{ position:absolute; inset:0; opacity:0; cursor:pointer; }
+
+  .range{ -webkit-appearance:none; appearance:none; width:180px; height:12px; background:linear-gradient(90deg, rgba(0,255,225,.4), rgba(157,77,255,.4)); border-radius:999px; outline:none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .range::-webkit-slider-thumb{ -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:#000; border:2px solid var(--neon1); box-shadow:0 0 20px rgba(0,255,225,.6); }
+  .range::-moz-range-thumb{ width:18px; height:18px; border:none; border-radius:50%; background:#000; box-shadow:0 0 0 2px var(--neon1), 0 0 20px rgba(0,255,225,.6); }
+
+  /* Pestañas: Player / Lights */
+  .tabs{ display:flex; gap:8px; margin-top:10px; }
+  .tab{ padding:6px 10px; border-radius:999px; background:var(--glass); border:1px solid rgba(255,255,255,.08); color:var(--muted); cursor:pointer; user-select:none; }
+  .tab.active{ color:#fff; text-shadow:0 0 8px rgba(0,255,225,.7); box-shadow:0 0 22px rgba(0,255,225,.3); }
+
+  /* HUD inferior */
+  .status{ margin-top:8px; display:flex; gap:10px; flex-wrap:wrap; color:var(--muted); }
+  .badge{ padding:6px 10px; border-radius:999px; background:var(--glass); border:1px solid rgba(255,255,255,.08); }
+
+  /* Pantalla: capas internas */
+  .scan::before{ content:""; position:absolute; inset:0; pointer-events:none; opacity:.16; mix-blend-mode:overlay;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.10) 0px, rgba(255,255,255,.10) 1px, transparent 2px, transparent 4px); }
+
+  .game-help{ position:absolute; right:8px; top:8px; background:rgba(0,0,0,.5); border:1px solid rgba(255,255,255,.08); color:#cde; padding:4px 6px; border-radius:8px; font-size:11px; }
+
+  /* Mini audiencia */
+  .crowd{ position:absolute; left:0; right:0; bottom:0; height:18%; pointer-events:none; }
+
+  /* Indicadores laterales de luz */
+  .edge-fx{ position:absolute; inset:-8px; border-radius:24px; pointer-events:none; box-shadow: inset 0 0 90px rgba(0,255,225,.06), inset 0 0 160px rgba(157,77,255,.06); }
+</style>
+</head>
+<body>
+  <div class="stage crt noise">
+    <div class="rig">
+      <div class="device" id="device" style="--beat:0">
+        <div class="glow-ring" aria-hidden="true"></div>
+        <div class="header">
+          <div class="logo">NEON·POD 16‑BIT</div>
+          <div class="chip" id="trackName">Sin pista</div>
+        </div>
+
+        <div class="screen-wrap">
+          <div class="edge-fx"></div>
+          <div style="position:relative">
+            <canvas id="screen" class="screen scan" aria-label="pantalla 16-bit"></canvas>
+            <div class="game-help">MODO LUCES: teclas 1‑6 colores · A/S posiciones · ESPACIO estrobo · B tap BPM</div>
+            <canvas id="crowd" class="crowd"></canvas>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <div class="tab active" data-mode="player">Reproductor</div>
+          <div class="tab" data-mode="lights">Juego de Iluminación</div>
+        </div>
+
+        <div class="wheel">
+          <button class="btn" id="prev">⏮︎</button>
+          <div class="dial">
+            <div class="center" id="play"></div>
+          </div>
+          <button class="btn" id="next">⏭︎</button>
+          <div class="btn file">Cargar pista<input id="fileInput" type="file" accept="audio/*"></div>
+          <label class="chip">Volumen <input class="range" id="vol" type="range" min="0" max="1" step="0.01" value="0.85"></label>
+          <label class="chip">Brillo <input class="range" id="bloom" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+        </div>
+
+        <div class="status">
+          <div class="badge">Fondo: negro total</div>
+          <div class="badge">Iluminación reactiva ("RTX" look)</div>
+          <div class="badge">Pantalla: pixel ×8 (auto)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <audio id="audio" crossorigin="anonymous"></audio>
+
+<script>
+  // ==========================
+  // Utilidades base
+  // ==========================
+  const $ = sel => document.querySelector(sel);
+  const screen = $('#screen');
+  const ctx = screen.getContext('2d');
+  const crowdCanvas = $('#crowd');
+  const crowdCtx = crowdCanvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  const device = $('#device');
+  const audioEl = $('#audio');
+  const fileInput = $('#fileInput');
+  const trackName = $('#trackName');
+  const vol = $('#vol');
+  const bloom = $('#bloom');
+  const playCenter = $('#play');
+  const tabEls = document.querySelectorAll('.tab');
+
+  let mode = 'player';
+
+  tabEls.forEach(t=>t.addEventListener('click',()=>{
+    tabEls.forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    mode = t.dataset.mode;
+  }));
+
+  // Pantalla en baja resolución para look 16-bit
+  const low = document.createElement('canvas');
+  const lctx = low.getContext('2d');
+
+  function resize(){
+    const W = screen.clientWidth;
+    const H = screen.clientHeight;
+    const scale = 8; // pixel size
+    low.width = Math.max(200, Math.floor(W/scale));
+    low.height = Math.max(120, Math.floor(H/scale));
+    screen.width = W; screen.height = H;
+
+    crowdCanvas.width = screen.width;
+    crowdCanvas.height = Math.round(screen.height * .18);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ==========================
+  // Audio + Visualizador
+  // ==========================
+  let actx, analyser, srcNode, gainNode;
+  const timeData = new Uint8Array(1024);
+  const freqData = new Uint8Array(256);
+
+  function makeAudio(){
+    if(actx) return;
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    gainNode = actx.createGain();
+    analyser = actx.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = .85;
+    gainNode.connect(actx.destination);
+    analyser.connect(gainNode);
+    if(audioEl.src){ srcNode = actx.createMediaElementSource(audioEl); srcNode.connect(analyser); }
+  }
+
+  vol.addEventListener('input', ()=> gainNode && (gainNode.gain.value = parseFloat(vol.value)));
+  bloom.addEventListener('input', ()=> {
+    const v = parseFloat(bloom.value);
+    device.style.boxShadow = `inset 0 0 0 2px rgba(255,255,255,.05), inset 0 12px 40px rgba(255,255,255,.03), 0 40px 140px rgba(0,0,0,.9), 0 0 ${30+120*v}px rgba(0,255,225,.25)`;
+  });
+
+  fileInput.addEventListener('change', e=>{
+    const f = e.target.files[0]; if(!f) return;
+    const url = URL.createObjectURL(f);
+    audioEl.src = url; audioEl.load(); trackName.textContent = f.name;
+    makeAudio(); if(!srcNode){ srcNode = actx.createMediaElementSource(audioEl); srcNode.connect(analyser); }
+  });
+
+  playCenter.addEventListener('click', async()=>{
+    makeAudio(); await actx.resume();
+    if(audioEl.paused){ audioEl.play(); } else { audioEl.pause(); }
+  });
+
+  audioEl.addEventListener('play', ()=> playCenter.style.boxShadow = '0 0 26px rgba(0,255,225,.6), inset 0 0 0 2px rgba(255,255,255,.06)');
+  audioEl.addEventListener('pause', ()=> playCenter.style.boxShadow = '0 0 22px rgba(157,77,255,.45), inset 0 0 0 2px rgba(255,255,255,.06)');
+
+  // ==========================
+  // Juego de Iluminación "Concierto"
+  // ==========================
+  const lights = [
+    {key:'1', hue:175, power:0}, // cian
+    {key:'2', hue:270, power:0}, // violeta
+    {key:'3', hue:330, power:0}, // magenta
+    {key:'4', hue:45, power:0}, // ámbar
+    {key:'5', hue:200, power:0}, // azul
+    {key:'6', hue:120, power:0}, // verde
+  ];
+  let pos = 0; // 0 izquierda, 1 centro, 2 derecha
+  let bpm = 120; let lastTap = 0; let beatPhase = 0;
+  const crowd = new Array(220).fill(0).map(()=>({x:Math.random(), h: Math.random()*0.6+0.2, sway:Math.random()*2-1}));
+
+  function tapBPM(){
+    const now = performance.now();
+    if(lastTap){ const dt = now - lastTap; const nbpm = 60000/dt; if(nbpm>50 && nbpm<200) bpm = bpm*0.5 + nbpm*0.5; }
+    lastTap = now;
+  }
+
+  document.addEventListener('keydown', e=>{
+    const k = e.key.toLowerCase();
+    // Colores
+    const L = lights.find(l=>l.key===k);
+    if(L){ L.power = L.power>0 ? 0 : 1; pulse(); }
+    // Posiciones A,S,D (izq-cent-der)
+    if(k==='a') pos=0; if(k==='s') pos=1; if(k==='d') pos=2;
+    // Estrobo
+    if(k===' '){ strobe(160); e.preventDefault(); }
+    // Tap tempo
+    if(k==='b'){ tapBPM(); }
+  });
+
+  function strobe(ms=120){
+    device.style.setProperty('--beat','1');
+    setTimeout(()=>device.style.setProperty('--beat','0'), ms);
+  }
+  function pulse(){ device.style.setProperty('--beat','0.9'); setTimeout(()=>device.style.setProperty('--beat','0'), 120); }
+
+  // ==========================
+  // Render loop: visualizador + luces + audiencia
+  // ==========================
+  function draw(){
+    requestAnimationFrame(draw);
+
+    // --- cálculo audio ---
+    let energy = 0;
+    if(analyser){
+      analyser.getByteTimeDomainData(timeData);
+      analyser.getByteFrequencyData(freqData);
+      for(let i=0;i<timeData.length;i++){ energy += Math.abs(timeData[i]-128); }
+      energy /= timeData.length; // 0..~128
+    }
+    const beatLvl = Math.min(1, energy/28);
+    device.style.setProperty('--beat', (beatLvl*0.9).toFixed(3));
+
+    // --- actualizar beat fase ---
+    const sec = (performance.now()/1000);
+    const spb = 60/Math.max(50, Math.min(200, bpm));
+    beatPhase = (sec/spb)%1;
+
+    // --- dibujar baja resolución ---
+    lctx.clearRect(0,0,low.width,low.height);
+    // Fondo de la pantalla
+    const g = lctx.createLinearGradient(0,0,0,low.height);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    lctx.fillStyle = g; lctx.fillRect(0,0,low.width,low.height);
+
+    // Visualizador 16‑bit (barras)
+    const bars = 48; const baseY = low.height*0.62; const maxH = low.height*0.4;
+    for(let b=0;b<bars;b++){
+      const idx = Math.floor(b/bars * freqData.length);
+      const v = (freqData[idx]||0)/255; // 0..1
+      const bw = (low.width-20)/bars; const x = 10 + b*bw; const h = Math.max(1, v*maxH);
+      const hue = 170 + 80*v; const alpha = 0.55 + 0.3*v;
+      lctx.fillStyle = `hsla(${hue}, 100%, 60%, ${alpha})`;
+      lctx.fillRect(x, baseY-h, bw-1, h);
+    }
+
+    // HUD
+    lctx.fillStyle = 'rgba(255,255,255,.9)';
+    lctx.font = '10px monospace';
+    const t = audioEl.currentTime||0; const mm = String(Math.floor(t/60)).padStart(2,'0'); const ss = String(Math.floor(t%60)).padStart(2,'0');
+    lctx.fillText('NEON·POD', 8, 14);
+    lctx.fillStyle = 'rgba(255,255,255,.7)';
+    lctx.fillText(mm+':'+ss, low.width-48, 14);
+    lctx.fillStyle = 'rgba(255,255,255,.55)';
+    lctx.fillText(`BPM:${Math.round(bpm)}`, low.width-100, 14);
+
+    // Luces de concierto (cones) según pos y colores activos
+    const spotsY = low.height*0.12;
+    const stageY = low.height*0.60;
+    const posX = [low.width*0.22, low.width*0.5, low.width*0.78][pos];
+
+    lights.forEach((L,i)=>{
+      if(L.power<=0) return;
+      const phase = (beatPhase + i*0.17) % 1;
+      const sway = Math.sin(phase*2*Math.PI) * (low.width*0.12);
+      const x = posX + sway;
+      const spread = 0.26 + 0.1*Math.sin(phase*6.283);
+      const h = stageY - spotsY;
+      const topW = 6; const bottomW = h*spread;
+      const grad = lctx.createLinearGradient(x, spotsY, x, stageY);
+      grad.addColorStop(0, `hsla(${L.hue},100%,60%,0.60)`);
+      grad.addColorStop(1, `hsla(${L.hue},100%,50%,0.00)`);
+      lctx.fillStyle = grad;
+      lctx.beginPath();
+      lctx.moveTo(x-topW, spotsY);
+      lctx.lineTo(x+topW, spotsY);
+      lctx.lineTo(x+bottomW, stageY);
+      lctx.lineTo(x-bottomW, stageY);
+      lctx.closePath();
+      lctx.fill();
+    });
+
+    // Tarima
+    lctx.fillStyle = 'rgba(255,255,255,.05)';
+    lctx.fillRect(0, stageY, low.width, 2);
+
+    // Escalar a pantalla real sin suavizado
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0,0,screen.width,screen.height);
+    ctx.drawImage(low, 0, 0, screen.width, screen.height);
+
+    // Audiencia (en canvas aparte) reacciona a beat
+    drawCrowd(beatLvl);
+  }
+
+  function drawCrowd(beat){
+    const W = crowdCanvas.width; const H = crowdCanvas.height;
+    crowdCtx.clearRect(0,0,W,H);
+    const base = H*0.55;
+    crowdCtx.fillStyle = 'rgba(255,255,255,.05)';
+    crowdCtx.fillRect(0, base, W, 2);
+
+    for(let i=0;i<crowd.length;i++){
+      const p = crowd[i];
+      const x = Math.floor(p.x*W);
+      const a = (Math.sin((performance.now()*0.002 + p.sway + i)*0.9) * 0.4 + beat*0.9) * p.h;
+      const h = Math.max(2, Math.floor(a*H));
+      const glow = Math.min(1, beat*1.2);
+      crowdCtx.fillStyle = `rgba(255,255,255,${0.25+0.5*glow})`;
+      crowdCtx.fillRect(x, H - h, 2, h);
+    }
+  }
+
+  requestAnimationFrame(draw);
+
+  // ==========================
+  // Accesos rápidos UI
+  // ==========================
+  document.addEventListener('click', e=>{
+    if(e.target.id==='prev'){ audioEl.currentTime = Math.max(0, audioEl.currentTime-10); pulse(); }
+    if(e.target.id==='next'){ audioEl.currentTime = Math.min(audioEl.duration||1, audioEl.currentTime+10); pulse(); }
+  });
+
+  // ==========================
+  // Tips: activar luces por defecto
+  // ==========================
+  lights[0].power=1; lights[2].power=1; // cian + magenta de arranque
+
+</script>
+</body>
+</html>
